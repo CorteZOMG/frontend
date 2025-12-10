@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react';
 import axios from 'axios';
-import { PlusIcon, PencilIcon, TrashIcon, BriefcaseIcon, XMarkIcon, ChevronUpIcon, ChevronDownIcon, DocumentTextIcon } from '@heroicons/react/24/outline';
+import { PlusIcon, PencilIcon, TrashIcon, BriefcaseIcon, XMarkIcon, ChevronUpIcon, ChevronDownIcon, DocumentTextIcon, CheckCircleIcon, SparklesIcon } from '@heroicons/react/24/outline';
 import { useAuth } from '../contexts/AuthContext';
 import { SearchHighlighter, parseRangeFilter, isInRange, createMultiSelectFilter, isSelected, toggleSelection, matchesMultiSelect, RangeFilter, MultiSelectFilter } from '../utils/searchUtils';
 
@@ -57,6 +57,16 @@ const Deals: React.FC = () => {
     status: 'pending',
     commission: '',
     notes: ''
+  });
+
+  // Enhanced SQL Features
+  const [useEnhancedView, setUseEnhancedView] = useState(false);
+  const [showQuickDealModal, setShowQuickDealModal] = useState(false);
+  const [quickDealData, setQuickDealData] = useState({
+    client_id: '',
+    property_id: '',
+    agent_id: '',
+    commission_rate: '5.0'
   });
 
   // Search and filter states
@@ -183,7 +193,10 @@ const Deals: React.FC = () => {
 
   const fetchDeals = async () => {
     try {
-      const response = await axios.get(`${API_URL}/deals`);
+      const endpoint = useEnhancedView
+        ? `${API_URL}/functions/deals-with-calculations`
+        : `${API_URL}/deals`;
+      const response = await axios.get(endpoint);
       setDeals(response.data);
     } catch (error) {
       console.error('Error fetching deals:', error);
@@ -290,6 +303,49 @@ const Deals: React.FC = () => {
     } catch (error) {
       console.error('Error exporting contract:', error);
       alert('Помилка при експорті договору');
+    }
+  };
+
+  // Complete Deal using stored procedure
+  const handleCompleteDeal = async (dealId: number) => {
+    if (!window.confirm('Завершити цю угоду? Статус об\'єкта буде оновлено автоматично.')) {
+      return;
+    }
+
+    try {
+      const response = await axios.post(`${API_URL}/procedures/complete-deal/${dealId}`);
+      alert(response.data.message || 'Угоду успішно завершено!');
+      fetchDeals();
+    } catch (error: any) {
+      console.error('Error completing deal:', error);
+      alert(`Помилка: ${error.response?.data?.error || error.message}`);
+    }
+  };
+
+  // Quick Deal with Auto-Commission
+  const handleQuickDealSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    try {
+      const response = await axios.post(`${API_URL}/deals/create-with-auto-commission`, {
+        client_id: parseInt(quickDealData.client_id),
+        property_id: parseInt(quickDealData.property_id),
+        agent_id: parseInt(quickDealData.agent_id),
+        commission_rate: parseFloat(quickDealData.commission_rate),
+        date: new Date().toISOString().split('T')[0]
+      });
+
+      alert(`Угоду створено! Комісія: ₴${response.data.commission.toLocaleString()}`);
+      setShowQuickDealModal(false);
+      setQuickDealData({
+        client_id: '',
+        property_id: '',
+        agent_id: '',
+        commission_rate: '5.0'
+      });
+      fetchDeals();
+    } catch (error: any) {
+      console.error('Error creating quick deal:', error);
+      alert(`Помилка: ${error.response?.data?.error || error.message}`);
     }
   };
 
@@ -429,15 +485,40 @@ const Deals: React.FC = () => {
             Управління угодами
           </p>
         </div>
-        {isAdmin && (
-          <button
-            onClick={openAddModal}
-            className="btn btn-primary"
-          >
-            <PlusIcon className="btn-icon" />
-            Нова угода
-          </button>
-        )}
+        <div style={{ display: 'flex', gap: '0.75rem', alignItems: 'center' }}>
+          {isAdmin && (
+            <>
+              <label style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', fontSize: '0.875rem', cursor: 'pointer' }}>
+                <input
+                  type="checkbox"
+                  checked={useEnhancedView}
+                  onChange={(e) => {
+                    setUseEnhancedView(e.target.checked);
+                    // Refetch with new endpoint
+                    fetchDeals();
+                  }}
+                  style={{ cursor: 'pointer' }}
+                />
+                <span style={{ color: '#6b7280' }}>Розширений вигляд (з SQL функц іями)</span>
+              </label>
+              <button
+                onClick={() => setShowQuickDealModal(true)}
+                className="btn"
+                style={{ backgroundColor: '#10b981', color: 'white' }}
+              >
+                <SparklesIcon className="btn-icon" />
+                Швидка угода
+              </button>
+              <button
+                onClick={openAddModal}
+                className="btn btn-primary"
+              >
+                <PlusIcon className="btn-icon" />
+                Нова угода
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Advanced Search and Filter Bar */}
@@ -693,6 +774,16 @@ const Deals: React.FC = () => {
                       <td>
                         {isAdmin ? (
                           <div className="actions">
+                            {(deal.status === 'pending' || deal.status === 'active') && (
+                              <button
+                                onClick={() => handleCompleteDeal(deal.id)}
+                                className="action-btn"
+                                style={{ backgroundColor: '#10b981', color: 'white' }}
+                                title="Завершити угоду (процедура)"
+                              >
+                                <CheckCircleIcon className="action-icon" />
+                              </button>
+                            )}
                             <button
                               onClick={() => handleExportContract(deal.id)}
                               className="action-btn"
@@ -969,6 +1060,174 @@ const Deals: React.FC = () => {
                   }}
                 >
                   {editingDeal ? 'Оновити' : 'Створити'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* Quick Deal Modal */}
+      {showQuickDealModal && isAdmin && (
+        <div style={{
+          position: 'fixed',
+          top: 0,
+          left: 0,
+          right: 0,
+          bottom: 0,
+          backgroundColor: 'rgba(0, 0, 0, 0.5)',
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'center',
+          zIndex: 1000
+        }}>
+          <div style={{
+            backgroundColor: 'white',
+            borderRadius: '0.5rem',
+            padding: '2rem',
+            width: '90%',
+            maxWidth: '500px'
+          }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '1.5rem' }}>
+              <h3 style={{ margin: 0, fontSize: '1.25rem', fontWeight: '600' }}>
+                Швидка угода (з авто-комісією)
+              </h3>
+              <button
+                onClick={() => setShowQuickDealModal(false)}
+                style={{
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  padding: '0.25rem'
+                }}
+              >
+                <XMarkIcon style={{ width: '1.5rem', height: '1.5rem' }} />
+              </button>
+            </div>
+
+            <p style={{ fontSize: '0.875rem', color: '#6b7280', marginBottom: '1rem' }}>
+              Використовує функцію <code style={{ background: '#f3f4f6', padding: '0.125rem 0.375rem', borderRadius: '0.25rem' }}>fn_calculate_commission</code> для розрахунку комісії
+            </p>
+
+            <form onSubmit={handleQuickDealSubmit}>
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem' }}>
+                  Клієнт *
+                </label>
+                <select
+                  value={quickDealData.client_id}
+                  onChange={(e) => setQuickDealData({ ...quickDealData, client_id: e.target.value })}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '0.375rem',
+                    fontSize: '0.875rem'
+                  }}
+                >
+                  <option value="">Оберіть клієнта</option>
+                  {clients.map(client => (
+                    <option key={client.id} value={client.id}>{client.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem' }}>
+                  Об'єкт *
+                </label>
+                <select
+                  value={quickDealData.property_id}
+                  onChange={(e) => setQuickDealData({ ...quickDealData, property_id: e.target.value })}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '0.375rem',
+                    fontSize: '0.875rem'
+                  }}
+                >
+                  <option value="">Оберіть об'єкт</option>
+                  {properties.map(property => (
+                    <option key={property.id} value={property.id}>{property.address}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '1rem' }}>
+                <label style={{ display: 'block', marginBottom: '0.5rem', fontWeight: '500', fontSize: '0.875rem' }}>
+                  Агент *
+                </label>
+                <select
+                  value={quickDealData.agent_id}
+                  onChange={(e) => setQuickDealData({ ...quickDealData, agent_id: e.target.value })}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '0.375rem',
+                    fontSize: '0.875rem'
+                  }}
+                >
+                  <option value="">Оберіть агента</option>
+                  {agents.map(agent => (
+                    <option key={agent.id} value={agent.id}>{agent.name}</option>
+                  ))}
+                </select>
+              </div>
+
+              <div style={{ marginBottom: '1.5rem' }}>
+                <label style={{ display: 'block', marginBottom: ' 0.5rem', fontWeight: '500', fontSize: '0.875rem' }}>
+                  Ставка комісії (%)
+                </label>
+                <input
+                  type="number"
+                  step="0.1"
+                  value={quickDealData.commission_rate}
+                  onChange={(e) => setQuickDealData({ ...quickDealData, commission_rate: e.target.value })}
+                  required
+                  style={{
+                    width: '100%',
+                    padding: '0.5rem',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '0.375rem',
+                    fontSize: '0.875rem'
+                  }}
+                />
+                <p style={{ fontSize: '0.75rem', color: '#6b7280', marginTop: '0.25rem' }}>
+                  Комісія розрахується автоматично на основі ціни об'єкта
+                </p>
+              </div>
+
+              <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem' }}>
+                <button
+                  type="button"
+                  onClick={() => setShowQuickDealModal(false)}
+                  style={{
+                    padding: '0.5rem 1rem',
+                    border: '1px solid #d1d5db',
+                    borderRadius: '0.375rem',
+                    backgroundColor: 'white',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Скасувати
+                </button>
+                <button
+                  type="submit"
+                  style={{
+                    padding: '0.5rem 1rem',
+                    border: 'none',
+                    borderRadius: '0.375rem',
+                    backgroundColor: '#10b981',
+                    color: 'white',
+                    cursor: 'pointer'
+                  }}
+                >
+                  Створити
                 </button>
               </div>
             </form>

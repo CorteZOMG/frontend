@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import axios from 'axios';
-import { ChartBarIcon, BuildingOfficeIcon, UserGroupIcon, UserIcon, EyeIcon, BriefcaseIcon, ChartPieIcon } from '@heroicons/react/24/outline';
+import { ChartBarIcon, BuildingOfficeIcon, UserGroupIcon, UserIcon, EyeIcon, BriefcaseIcon, ChartPieIcon, CurrencyDollarIcon } from '@heroicons/react/24/outline';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import Login from './components/Login';
 import Dashboard from './components/Dashboard';
@@ -10,12 +10,13 @@ import Agents from './components/Agents';
 import Viewings from './components/Viewings';
 import Deals from './components/Deals';
 import Analytics from './components/Analytics';
+import BatchOperations from './components/BatchOperations';
 
 const API_URL = process.env.REACT_APP_API_URL || 'http://localhost:5001/api';
 
 axios.defaults.baseURL = API_URL;
 
-type Tab = 'dashboard' | 'properties' | 'clients' | 'agents' | 'viewings' | 'deals' | 'analytics';
+type Tab = 'dashboard' | 'properties' | 'clients' | 'agents' | 'viewings' | 'deals' | 'analytics' | 'batch';
 
 const AppContent: React.FC = () => {
   const { user, isAuthenticated, isAdmin, loading, logout } = useAuth();
@@ -61,6 +62,7 @@ const AppContent: React.FC = () => {
     { id: 'viewings' as Tab, name: 'Перегляди', icon: EyeIcon, adminOnly: true },
     { id: 'deals' as Tab, name: 'Угоди', icon: BriefcaseIcon, adminOnly: true },
     { id: 'analytics' as Tab, name: 'Звіти та Аналітика', icon: ChartPieIcon, adminOnly: false },
+    { id: 'batch' as Tab, name: 'Пакетні операції', icon: CurrencyDollarIcon, adminOnly: true },
   ];
 
   const tabs = allTabs.filter(tab => !tab.adminOnly || isAdmin);
@@ -138,6 +140,7 @@ const AppContent: React.FC = () => {
         {activeTab === 'viewings' && <Viewings />}
         {activeTab === 'deals' && <Deals />}
         {activeTab === 'analytics' && <Analytics />}
+        {activeTab === 'batch' && <BatchOperations />}
       </main>
     </div>
   );
